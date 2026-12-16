@@ -9,11 +9,11 @@ Run the [[https://github.com/earendil-works/pi][pi coding agent]] in podman sand
 
 * Why
 
-The host stays clean: pi, asdf, and the default runtime live in an image, your project is bind-mounted at its *real path*, and agent state (login, sessions, settings) plus installed runtimes persist in named volumes that survive rebuilds. Every ~pi~ invocation is a disposable container — nothing accumulates, upgrades never lose state.
+The host stays clean: pi, asdf, and the default runtime live in an image; the project is bind-mounted at its *real path*; agent state (login, sessions, settings) and installed runtimes persist in named volumes across rebuilds. Every ~pi~ invocation is a disposable container; nothing accumulates, and upgrades never lose state.
 
 * Features
 
-- *Ephemeral containers* — ~podman run --rm~; one container per session, zero leftovers
+- *Ephemeral containers* — ~podman run --rm~; one container per session, no leftovers
 - *Per-project session isolation* — mounts at the real host path, so sessions are bucketed per project and ~pi -r~ / ~--continue~ never cross project boundaries
 - *Persistent state* — auth, sessions, npm globals, and asdf runtimes live in named volumes
 - *asdf-managed runtimes* — every runtime, including pi's own Node, is installed and switched by asdf; projects pin per-directory versions with ~.tool-versions~
@@ -44,7 +44,7 @@ Setup also installs the system-wide version policy (~agent/AGENTS.md~) into the 
 ./pi_setup.sh --sync                # reconcile packages.txt with installed packages
 #+end_src
 
-Already-declared packages are detected and skipped, so re-runs are idempotent. If ~pi~ ever prints /setup missing or outdated/, re-run ~./pi_setup.sh~: it marks completion with ~.setup-done~ (git-ignored), and any change to ~pi_setup.sh~ — e.g. after a pull brings new bootstrap steps — re-triggers the warning until you re-run it.
+Already-declared packages are detected and skipped, so re-runs are idempotent. If ~pi~ prints /setup missing or outdated/, re-run ~./pi_setup.sh~. Completion is marked with ~.setup-done~ (git-ignored); any change to ~pi_setup.sh~ (for example, a pull adding new bootstrap steps) re-triggers the warning until the script is re-run.
 
 Put your API key in ~.env~ (git-ignored):
 
@@ -65,14 +65,13 @@ pi -c           # continue this project's most recent session
 pi -p "prompt"  # one-shot non-interactive prompt
 #+end_src
 
-Anything other than ~build~ / ~help~ is passed through to the real pi inside the container — ~pi --help~ shows pi's own CLI help.
+Anything other than ~build~ / ~help~ is passed through to the real pi inside the container; ~pi --help~ shows pi's own CLI help.
 
 ** When to run what
 
-All wrapper commands are host commands — run them on the host, never inside a
-session container. They are safe in any order: every step is idempotent,
-nothing rebuilds an image that exists, and no command ever touches your
-volumes' state.
+All wrapper commands are host commands; run them on the host, never inside a
+session container. They are safe in any order: every step is idempotent, no
+existing image is rebuilt, and no command modifies volume state.
 
 | Situation                                            | Command         |
 |------------------------------------------------------+-----------------|
@@ -86,35 +85,35 @@ volumes' state.
 | expose a project to the pi-web browser UI            | ~pi web add~    |
 | verify without rebuilding                             | ~tests/smoke.sh~ |
 
-~pi~ only builds an image that is missing; ~pi_setup.sh~ likewise — so a pull
-that changes ~Dockerfile.pi~ needs an explicit ~pi build~. Rebuilds and
-re-setups never lose state: volumes keep auth, sessions, runtimes, and the
-policy. ~pi build~ is even safe while a session is running — the running
-container keeps its image; new sessions use the new one. ~pi bump --check~
-reports current vs latest release without changing anything.
+~pi~ builds an image only when it is missing; ~pi_setup.sh~ behaves the same
+way. A pull that changes ~Dockerfile.pi~ therefore requires an explicit ~pi build~.
+Rebuilds and setup re-runs never lose state: volumes retain auth, sessions,
+runtimes, and the policy. ~pi build~ is safe while a session is running; the
+running container keeps its image, and new sessions use the new one.
+~pi bump --check~ reports current vs latest release without changing anything.
 
 ** Poking around safely
 
-A throwaway shell in the image with /nothing/ mounted — every change lands in
-the container's disposable layer and vanishes on exit:
+A throwaway shell in the image with /nothing/ mounted: every change lands in
+the container's disposable layer and is discarded on exit:
 
 #+begin_src sh
 podman run --rm -it --entrypoint bash pi-sandbox   # or: pi-sandbox -- bash
 #+end_src
 
-Contrast with a session container (~pi~): there ~$PWD~ is your /real/ host
-project (bind mount — writes go straight to your files), and
-~/root/.pi/agent~, ~/opt/asdf~, and ~/opt/npm-global~ are shared volumes
-whose contents persist into every future session. ~podman exec -it
-<container> bash~ drops you into a running session with all of that mounted —
-experiment there only deliberately. Add ~--network none~ to the playground
+By contrast, a session container (~pi~) mounts ~$PWD~ as your /real/ host
+project (a bind mount: writes go directly to your files) and shares
+~/root/.pi/agent~, ~/opt/asdf~, and ~/opt/npm-global~ as volumes whose
+contents persist into every future session. ~podman exec -it
+<container> bash~ opens a shell in a running session with those mounts
+attached; changes there persist. Add ~--network none~ to the playground
 command for a fully hermetic variant.
 
 * How it works
 
 - *Container lifecycle* — one ~podman run --rm -it~ per invocation; the image is code, volumes are state, and nothing needs cleanup afterwards.
 - *asdf runtimes* — the image bakes asdf core, the nodejs plugin, pi, and the default Node pin; runtimes, plugins, and shims live on the ~pi-asdf~ volume. A project's ~.tool-versions~ selects its runtime; unpinned directories fall back to the image pin.
-- *Real-path mounting* — the project is mounted at the same path inside the container (~-v "$PWD:$PWD" -w "$PWD"~). pi stores sessions per working directory (~=/.pi/agent/sessions/--<encoded-host-path>--=), so aliasing every project to ~/workspace~ (the naive approach) would merge all projects into one bucket.
+- *Real-path mounting* — the project is mounted at the same path inside the container (~-v "$PWD:$PWD" -w "$PWD"~). pi stores sessions per working directory (~=/.pi/agent/sessions/--<encoded-host-path>--=); aliasing every project to ~/workspace~ would merge all projects into one bucket.
 - *Self-cleaning builds* — ~pi build~ re-tags the image, prunes the previous untagged one (other tagged images are never touched), then runs the smoke suite; ~PI_SKIP_SMOKE=1~ skips the tests.
 
 ** State & persistence
@@ -164,17 +163,17 @@ reproducible — the image stays the recipe, the volume stays the cache.
 
 To change the default Node, bump ~NODE_VERSION~ in ~Dockerfile.pi~ and run
 ~pi build~ (the next start installs the new pin; old versions stay cached).
-~ASDF_VERSION~ / ~PI_VERSION~ bump asdf / pi the same way — or just run
-~pi bump~ for pi: it fetches the latest npm release, updates the version
-literals here and in the Dockerfile, and rebuilds.
+~ASDF_VERSION~ / ~PI_VERSION~ bump asdf / pi the same way; for pi, run
+~pi bump~: it fetches the latest npm release, updates the version literals
+in this README and in ~Dockerfile.pi~, and rebuilds.
 
 ** System-wide version policy (AGENTS.md)
 
-pi reads ~<agent-dir>/AGENTS.md~ — here the ~pi-agent-home~ volume — as user
+pi reads ~<agent-dir>/AGENTS.md~ (here, the ~pi-agent-home~ volume) as user
 instructions in *every* session, across all working directories.
 ~pi_setup.sh~ installs the repo-tracked ~agent/AGENTS.md~ into the volume
-(never clobbering volume edits), so the policy persists across rebuilds
-while staying version-controlled in this repo. The policy:
+and never clobbers volume edits, so the policy persists across rebuilds
+while remaining version-controlled in this repo. The policy:
 
 - prefer the newest LTS release when choosing versions; fall back to a
   non-LTS version only when the tool has no LTS release at all
@@ -193,9 +192,9 @@ podman run --rm -v pi-agent-home:/root/.pi/agent -v "$PWD/agent:/src:ro" \
 Run ~/reload~ in an active session (or restart it) after changing the file.
 
 Why not a skill? Skills are advertised by description and loaded /on demand/
-when a task seems to match — an always-apply rule can't rely on that routing.
-For a policy this small, always-in-context is also nearly free; a skill is the
-right tool only if this grows into a large on-demand workflow.
+when a task matches, so an always-apply rule cannot rely on that routing. For
+a policy this small, always-in-context is nearly free; a skill is appropriate
+only if the policy grows into a large on-demand workflow.
 
 * Running inside tmux
 
@@ -206,7 +205,7 @@ set -g extended-keys on
 set -g extended-keys-format csi-u   # tmux 3.5+; omit on 3.2-3.4
 #+end_src
 
-Applies server-wide — restart the tmux server (~tmux kill-server~) after changing it. Verify: Shift+Enter inserts a newline, Enter submits. Without this, pasting multiline text can leak raw key sequences like =[27;5;106~]= into the input.
+This applies server-wide; restart the tmux server (~tmux kill-server~) after changing it. Verify: Shift+Enter inserts a newline and Enter submits. Otherwise, pasting multiline text can leak raw key sequences like =[27;5;106~]= into the input.
 
 * Troubleshooting
 
@@ -229,8 +228,8 @@ Then fix the recorded ~cwd~ in each migrated session header (line 1) to the real
 *~pi~ downloads Node on first start* — expected after ~podman volume rm
 pi-asdf~ or a ~NODE_VERSION~ bump: the entrypoint installs the pinned Node
 into the volume once (network), then it's cached. If it happens on /every/
-start, podman isn't seeding volumes from image content — still works, just
-slower.
+start, podman is not seeding volumes from image content; pi still works, but
+startup is slower.
 
 *~No version is set~ / version not installed for node* — the project's
 ~.tool-versions~ pins a version that isn't installed yet. Run ~asdf install~
@@ -239,26 +238,26 @@ dependencies); it lands in the ~pi-asdf~ volume and is cached.
 
 * pi-web (browser UI)
 
-[[https://github.com/jmfederico/pi-web][pi-web]] gives pi a browser UI: a session daemon (~pi-web-sessiond~)
-owns sessions and terminals, a web/API server (~pi-web-server~) serves the
-browser. Containers have no systemd, so pi-web's per-user services cannot
-be installed — run both processes yourself (pi-web's documented mode for
-containers). Its doctor keeps showing the systemd / lingering lines as ✗;
-that is expected here, not an error.
+[[https://github.com/jmfederico/pi-web][pi-web]] provides a browser UI for pi.
+~pi-web-sessiond~ owns sessions and terminals; ~pi-web-server~ serves the web
+UI and API. Containers have no systemd, so pi-web's per-user services cannot
+be installed; run both processes manually, which is pi-web's documented mode
+for containers. ~pi-web doctor~ shows the systemd and lingering checks as ✗;
+this is expected here, not an error.
 
 ** Install
 
-pi-web is a regular pi package (tracked in ~packages.txt~), so the sanctioned
-path is ~pi install~:
+pi-web is a regular pi package, tracked in ~packages.txt~; install it with
+~pi install~:
 
 #+begin_src sh
 pi install npm:@jmfderico/pi-web
 #+end_src
 
-pi's package installer never runs npm install scripts, so ~node-pty~ — the
-native module behind pi-web's browser terminals, which ships no Linux
-prebuilds and must compile from source — is missing afterwards. Build it
-once into the agent volume:
+pi's package installer never runs npm install scripts. ~node-pty~ is the
+native module behind pi-web browser terminals; it ships no Linux prebuilds
+and must compile from source. It is therefore missing after installation.
+Build it once into the agent volume:
 
 #+begin_src sh
 cd ~/.pi/agent/npm
@@ -266,27 +265,27 @@ printf 'allow-scripts=node-pty\n' > .npmrc
 npm install --no-save node-pty@^1.1.0 --nodedir="$(asdf where nodejs)"
 #+end_src
 
-The ~.npmrc~ lets npm run node-pty's build script (and nothing else);
-~--nodedir~ points node-gyp at the node headers asdf already installed —
-without it, node-gyp downloads a headers tarball whose extraction needs
-~CAP_CHOWN~, a capability sessions drop. The compiled module lives in the
-pi-agent-home volume, so it survives restarts and image rebuilds; re-run
-that one command if ~pi update~ ever removes it. Afterwards ~pi-web doctor~
-shows ✓ for node-pty and the login-shell checks (node, npm, pi): the image
-restores the tool PATH for login shells (~bash -lc~, how pi-web services
-spawn commands) via ~/etc/profile.d/zz-pi-sandbox.sh~.
+The ~.npmrc~ permits only node-pty's build script. ~--nodedir~ points
+node-gyp at the node headers asdf already installed. Without ~--nodedir~,
+node-gyp downloads headers whose extraction needs ~CAP_CHOWN~, which
+sessions drop. The compiled module lives in the ~pi-agent-home~ volume and
+survives restarts and image rebuilds; re-run that command if ~pi update~
+removes it. Afterward ~pi-web doctor~ shows ✓ for node-pty and the
+login-shell checks (node, npm, pi): the image restores the tool PATH for
+login shells (~bash -lc~, used by pi-web services) via
+~/etc/profile.d/zz-pi-sandbox.sh~.
 
 ** Run
 
-~pi-web install~ (production services) needs systemd user services — a
-container has none, so its preflight always fails with the
-~systemd-run ENOENT~ error; that ✗ is expected. The same production
-semantics come from the host side instead: ~pi_setup.sh~ (step 9) installs
-two [[https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html][podman quadlets]] mirroring pi-web's own two-service design —
-~pi-web-sessiond~ (the session daemon: owns every pi session and
-terminal) and ~pi-web~ (the web/API server). Each runs in its own
-container, systemd restarts each independently on failure, and the two
-share sessiond's socket through the ~pi-web-data~ volume:
+~pi-web install~ (production services) requires systemd user services. A
+container has none, so its preflight always fails with
+~systemd-run ENOENT~; that ✗ is expected. The host provides the same
+production semantics: ~pi_setup.sh~ (step 9) installs two
+[[https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html][podman quadlets]] mirroring pi-web's two-service design: the
+~pi-web-sessiond~ unit (owns every pi session and terminal) and the
+~pi-web~ unit (runs ~pi-web-server~). Each runs in its own
+container, systemd restarts each independently on failure, and both share
+the ~pi-web-sessiond~ socket through the ~pi-web-data~ volume:
 
 #+begin_src sh
 ./pi_setup.sh     # installs + starts both units
@@ -296,27 +295,25 @@ pi web restart    # restart both (after image rebuilds, unit edits, crashes)
 pi web doctor     # pi-web's own diagnostics, in a throwaway container
 #+end_src
 
-~pi web~ is the operator entry point: it delegates to systemctl/journalctl
-(~start~, ~restart~, ~stop~, ~logs~), runs pi-web's own ~doctor~ in a
-throwaway container, and adds a real health probe — it asks the web
-server for the session list through its container, where a 502 means the
-session daemon is unreachable even though both units look active,
-exactly the failure plain status checks miss. Raw units if you prefer:
-~systemctl --user status pi-web-sessiond pi-web~; logs:
-~journalctl --user -u pi-web-sessiond -u pi-web~.
+~pi web~ is the operator entry point. It delegates to ~systemctl~ and
+~journalctl~ (~start~, ~restart~, ~stop~, ~logs~), runs ~pi-web doctor~ in a
+throwaway container, and adds a health probe: it asks ~pi-web-server~ for the
+session list inside its container. A 502 means ~pi-web-sessiond~ is
+unreachable while both units report active, a failure plain status checks
+miss. Raw unit commands: ~systemctl --user status pi-web-sessiond pi-web~;
+logs: ~journalctl --user -u pi-web-sessiond -u pi-web~.
 
 Open http://127.0.0.1:8504 (loopback-only publish). systemd starts both
 units on login and restarts each on failure; for start-at-boot without an
 interactive login, run ~sudo loginctl enable-linger "$(id -un)"~ once.
-Restarting the session daemon interrupts active sessions. After editing
-the ~.container~ files, re-run ~./pi_setup.sh~ and restart both units. If
-a service never appears after ~daemon-reload~, the quadlet generator
-rejected its file — see why with
+Restarting ~pi-web-sessiond~ interrupts active sessions. After editing the
+~.container~ files, re-run ~./pi_setup.sh~ and restart both units. If a
+service never appears after ~daemon-reload~, the quadlet generator rejected
+its file; check with
 ~/usr/lib/systemd/system-generators/podman-system-generator --user --dryrun~
-(an unknown key in the [Container] section is fatal that way). pi-web's
-own state — settings, plugins — persists in the ~pi-web-data~ volume
-(config at ~/root/.pi-web/config.json~); edit it through a throwaway
-container:
+(an unknown key in the ~[Container]~ section is fatal). pi-web state
+(settings, plugins) persists in the ~pi-web-data~ volume; the config is at
+~/root/.pi-web/config.json~. Edit it through a throwaway container:
 
 #+begin_src sh
 podman run --rm -it -v pi-web-data:/root/.pi-web --entrypoint sh pi-sandbox
@@ -339,52 +336,46 @@ podman run -d --name pi-web \
                  /root/.pi/agent/npm/node_modules/.bin/pi-web-server
 #+end_src
 
-pi-web binds 127.0.0.1 by default — ~PI_WEB_HOST=0.0.0.0~ binds wide
-/inside/ the container so podman can forward, while the loopback-only
-publish keeps it reachable from this machine alone. Sessions live in the
-agent volume and survive container recreation. To poke at pi-web from a
-session, call ~pi-web doctor~ / ~pi-web version~ by full path
-(~/.pi/agent/npm/node_modules/.bin~, not on PATH).
+By default, ~pi-web-server~ binds 127.0.0.1. ~PI_WEB_HOST=0.0.0.0~ binds wide
+/inside/ the container so podman can forward it; the loopback-only publish
+keeps it reachable only from this machine. Sessions live in the
+~pi-agent-home~ volume and survive container recreation. To run pi-web
+diagnostics from a session, call ~pi-web doctor~ or ~pi-web version~ by full
+path (~/.pi/agent/npm/node_modules/.bin~, not on PATH).
 
 ** Projects and paths
 
-pi-web's containers see no home directory at all by default — only the
-sandbox state volumes. Project paths are opted in explicitly at their real
-host paths, exactly what a terminal session gets:
+By default, pi-web containers mount no home directory, only the sandbox
+state volumes. Project paths are opted in at their real host paths, matching
+a terminal session:
 
-- Starting a terminal ~pi~ session in a directory registers that path as
-  a **mount only** (~Volume=~ line in the shared ~container.d~ drop-in).
-  The mount activates at the units' next start (reboot, login, a later
-  ~pi web add~, or ~pi web restart~). Terminal sessions never restart the
-  units, so browser work is never interrupted, and ~pi web~ reports when
-  mounts are pending. This does not add the path as a project in the
-  pi-web UI.
-- ~pi web add~ mounts the current directory (or ~pi web add <path>~/
-  ~pi web add a b~ for explicit paths) and also registers it as a pi-web
-  project (~projects.json~ in the ~pi-web-data~ volume), then restarts
-  the units — the project appears in the browser immediately. Adding
-  interrupts active browser sessions, so batch: ~pi web add a b c~
-  restarts once.
-- ~pi web remove <path>~ unmounts the path and removes it from pi-web's
-  project list.
+- Terminal ~pi~ in a directory registers that path as mount-only (no UI
+  registration): it adds a ~Volume=~ line to the shared
+  ~container.d/50-projects.conf~, which activates on the next unit start
+  (reboot, login, a later ~pi web add~, or ~pi web restart~). It never
+  restarts the units and does not add the path to the pi-web UI; ~pi web~
+  reports pending mounts.
+- ~pi web add~ mounts the current directory (or explicit paths: ~pi web add <path>~,
+  ~pi web add a b~) and registers the project in ~projects.json~ in
+  the ~pi-web-data~ volume, then restarts the units. The project appears in
+  pi-web immediately. Adding interrupts active browser sessions; batch
+  ~pi web add a b c~ restarts once.
+- ~pi web remove <path>~ unmounts the path and removes it from ~projects.json~.
 
-Because mounts use real paths, a session started in the terminal
-continues in the browser and back — identical cwds, identical
-per-directory session buckets. There is no ~/workspace~ to type: that
-was an empty leftover in early images and is now gone from the image
-entirely. ~pi web~ lists the mounted paths; they live in
-~/.config/containers/systemd/container.d/50-projects.conf~, while the
-UI project list is pi-web's own ~projects.json~ in the ~pi-web-data~
-volume.
+Because mounts use real paths, a session started in the terminal continues
+in the browser and back with identical cwds and per-directory session
+buckets. There is no ~/workspace~ to type — it was an early-image leftover
+and has been removed. ~pi web~ lists mounted paths from
+~/.config/containers/systemd/container.d/50-projects.conf~; UI projects live
+in ~projects.json~ in the ~pi-web-data~ volume.
 
 * Testing
 
-~pi build~ runs the smoke suite automatically after every rebuild — skip with
-~PI_SKIP_SMOKE=1~ (it also self-skips when the suite is absent; a failure
-leaves the image tagged but makes ~pi build~ exit non-zero). Run it directly
-too, e.g. after changing only the wrapper scripts — it exercises the real
-image with throwaway volumes (never your ~pi-agent-home~ / ~pi-npm-global~ /
-~pi-asdf~):
+~pi build~ runs the smoke suite after every rebuild. Set ~PI_SKIP_SMOKE=1~ to
+skip it (the suite also self-skips when absent; a failure leaves the image
+tagged but makes ~pi build~ exit non-zero). Run it directly after changing
+only wrapper scripts: it exercises the real image with throwaway volumes and
+never touches ~pi-agent-home~, ~pi-npm-global~, or ~pi-asdf~:
 
 #+begin_src sh
 tests/smoke.sh             # builds the image first if missing
