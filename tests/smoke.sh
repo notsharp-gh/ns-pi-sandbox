@@ -183,9 +183,21 @@ grep -q "PI_SKIP_SETUP_GUARD" "$ROOT/pi.sh" \
 grep -q "this clone is not set up" "$ROOT/pi.sh" \
     && ok "pi.sh blocks before setup" \
     || fail "pi.sh blocks before setup"
-grep -q "touch .*\.setup-done" "$ROOT/pi_setup.sh" \
-    && ok "pi_setup.sh writes .setup-done" \
-    || fail "pi_setup.sh writes .setup-done"
+grep -q "sha256sum \"$PACKAGES_FILE\"" "$ROOT/pi_setup.sh" \
+    && ok "pi_setup.sh writes .setup-done (packages hash)" \
+    || fail "pi_setup.sh writes .setup-done (packages hash)"
+grep -q "image-built" "$ROOT/pi.sh" \
+    && ok "pi.sh compares the image freshness marker" \
+    || fail "pi.sh compares the image freshness marker"
+grep -q "packages.txt changed" "$ROOT/pi.sh" \
+    && ok "pi.sh warns on packages.txt drift" \
+    || fail "pi.sh warns on packages.txt drift"
+grep -q "image-built" "$ROOT/pi_setup.sh" \
+    && ok "pi_setup.sh records image freshness" \
+    || fail "pi_setup.sh records image freshness"
+grep -q "image-built" "$ROOT/.gitignore" \
+    && ok ".gitignore ignores .image-built" \
+    || fail ".gitignore ignores .image-built"
 grep -q "already complete" "$ROOT/pi_setup.sh" \
     && ok "pi_setup.sh gates completed setups" \
     || fail "pi_setup.sh gates completed setups"

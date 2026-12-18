@@ -52,8 +52,14 @@ refuses to run until ~./pi_setup.sh~ has completed (the marker is
 repairs or redoes it (every step is idempotent and skips what is already
 done). A pull that changes ~pi_setup.sh~ makes the next setup run apply the
 new steps (/setup: updated since the last run/), and ~pi~ warns /setup is
-outdated/ until then. Package declarations are skipped when already
-installed, so re-runs never duplicate work.
+outdated/ until then.
+
+Staleness is self-signaling: ~pi build~ records the hash of its inputs in
+~.image-built~, and setup records the ~packages.txt~ hash in ~.setup-done~.
+~pi~ warns when either drifts — /image may be outdated/ (inputs changed
+since the last build) or /packages.txt changed/ — instead of relying on you
+noticing a pull. Package declarations are skipped when already installed,
+so re-runs never duplicate work.
 
 Put your API key in ~.env~ (git-ignored):
 
@@ -96,11 +102,14 @@ existing image is rebuilt, and no command modifies volume state.
 | verify without rebuilding                             | ~tests/smoke.sh~ |
 
 ~pi~ builds an image only when it is missing; ~pi_setup.sh~ behaves the same
-way. A pull that changes ~Dockerfile.pi~ therefore requires an explicit ~pi build~.
-Rebuilds and setup re-runs never lose state: volumes retain auth, sessions,
-runtimes, and the policy. ~pi build~ is safe while a session is running; the
-running container keeps its image, and new sessions use the new one.
-~pi bump --check~ reports current vs latest release without changing anything.
+way. A pull that changes ~Dockerfile.pi~ therefore requires an explicit ~pi build~
+— and ~pi~ now warns about it: it compares ~.image-built~ (written by every
+~pi build~) against the current inputs, and compares the ~packages.txt~ hash
+recorded by setup against the file, so drift announces itself. Rebuilds and
+setup re-runs never lose state: volumes retain auth, sessions, runtimes, and
+the policy. ~pi build~ is safe while a session is running; the running
+container keeps its image, and new sessions use the new one. ~pi bump
+--check~ reports current vs latest release without changing anything.
 
 ** Poking around safely
 

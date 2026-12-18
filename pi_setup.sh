@@ -212,15 +212,26 @@ fi
 # .setup-done only after a fully successful run; every step is idempotent,
 # so --force only bypasses this gate for repair/redo. --sync and
 # --print-completion exit above and never reach it.
+# packages.txt drift counts as stale: the gate must not block the re-run
+# that applies the new package set.
+pkg_drift=0
+if [ -f "$SCRIPT_DIR/.setup-done" ] && [ -f "$PACKAGES_FILE" ]; then
+    [ "$(sha256sum "$PACKAGES_FILE" 2>/dev/null | cut -d' ' -f1)" != "$(cat "$SCRIPT_DIR/.setup-done")" ] && pkg_drift=1
+fi
 if [ -f "$SCRIPT_DIR/.setup-done" ] \
     && [ ! "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ] \
+    && [ "$pkg_drift" -ne 1 ] \
     && [ "$SETUP_FORCE" -ne 1 ]; then
     echo "setup: already complete — nothing to do (run with --force to repair/redo)"
     exit 0
 fi
 if [ -f "$SCRIPT_DIR/.setup-done" ] \
-    && [ "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ]; then
-    echo "setup: updated since the last run — applying new steps"
+    && { [ "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ] || [ "$pkg_drift" -eq 1 ]; }; then
+    if [ "$pkg_drift" -eq 1 ]; then
+        echo "setup: packages.txt changed — applying the new package set"
+    else
+        echo "setup: updated since the last run — applying new steps"
+    fi
 fi
 
 # 1. Wrapper on PATH: ~/.local/bin/pi -> this pi.sh (ln -sf cannot accumulate)
@@ -282,7 +293,9 @@ if command -v podman >/dev/null 2>&1; then
         echo "podman:   image pi-sandbox already present"
     else
         echo "podman:   building pi-sandbox image..."
-        podman build -t pi-sandbox -f "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR"
+        podman build -t pi-sandbox -f "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR" \
+            && cat "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR/entrypoint.sh" \
+                | sha256sum | cut -d' ' -f1 > "$SCRIPT_DIR/.image-built" 2>/dev/null || true
     fi
 else
     echo "podman:   not found, skipping image build"
@@ -599,5 +612,6 @@ if [ "$PKG_FAILED" -ne 0 ]; then
     echo "(.setup-done not written — fix and re-run so 'pi' stops warning about setup)"
     exit 1
 fi
-touch "$SCRIPT_DIR/.setup-done" 2>/dev/null || true
+printf '%s\n' "$(sha256sum "$PACKAGES_FILE" 2>/dev/null | cut -d' ' -f1)" \
+    > "$SCRIPT_DIR/.setup-done" 2>/dev/null || true
 echo "Done. Run 'exec bash' to pick up bash completion in your current shell."

@@ -76,6 +76,10 @@ build_image() {
             return 1
         fi
     fi
+    # Record the freshness marker: hash of the image inputs. The session
+    # path compares it against the current files and warns on drift.
+    cat "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR/entrypoint.sh" 2>/dev/null \
+        | sha256sum | cut -d' ' -f1 > "$SCRIPT_DIR/.image-built" 2>/dev/null || true
 }
 
 # pi bump — update pi to the latest npm release, then rebuild + smoke-test.
@@ -674,8 +678,28 @@ ENVFILE="$SCRIPT_DIR/.env"
 
 # Stale-setup notice: a pull that changed pi_setup.sh re-triggers this;
 # re-run ./pi_setup.sh to apply the new setup steps.
-if [ -z "${PI_SKIP_SETUP_GUARD:-}" ] && [ "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ]; then
-    echo "pi: setup is outdated (pi_setup.sh changed) — re-run ./pi_setup.sh" >&2
+# Staleness markers: pi build records the hash of its inputs in
+# .image-built, setup records the packages.txt hash in .setup-done. A
+# mismatch means the image or the package set predates your files.
+if [ -z "${PI_SKIP_SETUP_GUARD:-}" ]; then
+    if [ "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ]; then
+        echo "pi: setup is outdated (pi_setup.sh changed) — re-run ./pi_setup.sh" >&2
+    fi
+    image_hash=$(cat "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR/entrypoint.sh" 2>/dev/null \
+        | sha256sum | cut -d' ' -f1)
+    if [ -f "$SCRIPT_DIR/.image-built" ]; then
+        if [ "$image_hash" != "$(cat "$SCRIPT_DIR/.image-built")" ]; then
+            echo "pi: image may be outdated (Dockerfile.pi/entrypoint.sh changed) — run 'pi build'" >&2
+        fi
+    else
+        echo "pi: image freshness unknown — run 'pi build' once to record it" >&2
+    fi
+    if [ -f "$SCRIPT_DIR/packages.txt" ] && [ -s "$SCRIPT_DIR/.setup-done" ]; then
+        pkg_hash=$(sha256sum "$SCRIPT_DIR/packages.txt" | cut -d' ' -f1)
+        if [ "$pkg_hash" != "$(cat "$SCRIPT_DIR/.setup-done")" ]; then
+            echo "pi: packages.txt changed since the last setup — re-run ./pi_setup.sh" >&2
+        fi
+    fi
 fi
 
 # pi-web hybrid registration: make this project (the session cwd) visible
