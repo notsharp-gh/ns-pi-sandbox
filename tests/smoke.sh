@@ -183,7 +183,7 @@ grep -q "PI_SKIP_SETUP_GUARD" "$ROOT/pi.sh" \
 grep -q "this clone is not set up" "$ROOT/pi.sh" \
     && ok "pi.sh blocks before setup" \
     || fail "pi.sh blocks before setup"
-grep -q "sha256sum \"$PACKAGES_FILE\"" "$ROOT/pi_setup.sh" \
+grep -qF 'sha256sum "\$PACKAGES_FILE"' "$ROOT/pi_setup.sh" \
     && ok "pi_setup.sh writes .setup-done (packages hash)" \
     || fail "pi_setup.sh writes .setup-done (packages hash)"
 grep -q "image-built" "$ROOT/pi.sh" \
