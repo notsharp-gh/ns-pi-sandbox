@@ -11,3 +11,8 @@ npm:@narumitw/pi-usage
 npm:pi-co-authored-by
 # npm:@scope/pi-tools
 npm:@jmfederico/pi-web
+/root/.pi/agent/npm/node_modules/@jmfederico/pi-web/dist/pi-packages/mcp-manager
+/root/.pi/agent/npm/node_modules/@jmfederico/pi-web/dist/pi-packages/session-naming
+/root/.pi/agent/npm/node_modules/@jmfederico/pi-web/dist/pi-packages/relays
+/root/.pi/agent/npm/node_modules/@jmfederico/pi-web/dist/pi-packages/private-input
+/root/.pi/agent/npm/node_modules/@jmfederico/pi-web/dist/pi-packages/workflows
