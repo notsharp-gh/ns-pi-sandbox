@@ -332,6 +332,12 @@ unreachable while both units report active, a failure plain status checks
 miss. Raw unit commands: ~systemctl --user status pi-web-sessiond pi-web~;
 logs: ~journalctl --user -u pi-web-sessiond -u pi-web~.
 
+A rebuild orphans the previous ~pi-sandbox~ image while the pi-web
+containers keep it alive (~podman image prune~ skips in-use images).
+~pi web restart~, ~start~, ~stop~, ~add~, and ~remove~ prune those orphans
+automatically after recreating the containers, and ~pi build~ prints a hint
+when pi-web is pinning one.
+
 To develop a pi-web plugin, run ~pi web plugin build~ inside the plugin's
 directory (or pass one: ~pi web plugin build <dir>~). It validates the
 package (~package.json~ must declare ~piWeb.plugins~ and a ~build~ script),

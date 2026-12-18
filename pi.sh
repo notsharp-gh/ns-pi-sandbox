@@ -67,6 +67,11 @@ build_image() {
     podman build -t "$IMAGE" -f "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR"
     # Drop dangling leftovers (previous untagged builds); tagged images are untouched.
     podman image prune -f >/dev/null
+    # A rebuild orphans the previous image, and running pi-web containers
+    # keep it alive (prune skips in-use images) — point at the release path.
+    if systemctl --user is-active --quiet pi-web.service 2>/dev/null; then
+        echo "pi: running pi-web containers pin the previous image — run 'pi web restart' to release and prune it" >&2
+    fi
     # Verify the fresh image end-to-end. Skipped when PI_SKIP_SMOKE is set to
     # any non-empty value, or when the suite is absent. On failure the image
     # stays tagged and usable, but `pi build` (and any auto-build) exits 1.
@@ -340,6 +345,13 @@ web_pathaccess_cleanup() {
     return 0
 }
 
+# After pi-web containers are recreated (or stopped), the previous image is
+# orphaned: untagged and no longer referenced by any container. Dangling-only
+# prune — tagged images and unrelated images are never touched.
+web_prune_images() {
+    podman image prune -f >/dev/null 2>&1 || true
+}
+
 # Poll until the web server can reach the session daemon (any answer other
 # than 502/503/000 means the proxy reached sessiond). Bounded ~20s; used
 # after start/restart so a slow sessiond boot never reads as a false
@@ -449,6 +461,7 @@ web_pi() {
                 systemctl --user restart $WEB_UNITS
                 web_wait_health || true
                 touch "$WEB_APPLIED_MARKER"
+                web_prune_images
             else
                 echo "pi: nothing new to mount or register"
             fi
@@ -481,6 +494,7 @@ web_pi() {
                 systemctl --user restart $WEB_UNITS
                 web_wait_health || true
                 touch "$WEB_APPLIED_MARKER"
+                web_prune_images
             else
                 echo "pi: nothing to remove"
             fi
@@ -565,17 +579,20 @@ web_pi() {
                 systemctl --user enable --now $WEB_UNITS
                 web_wait_health || true
                 touch "$WEB_APPLIED_MARKER"
+                web_prune_images
             fi
             web_status
             ;;
         stop)
             systemctl --user stop $WEB_UNITS
+            web_prune_images
             echo "pi: pi-web stopped (start again with: pi web start)"
             ;;
         restart)
             systemctl --user restart $WEB_UNITS
             web_wait_health || true
             touch "$WEB_APPLIED_MARKER"
+            web_prune_images
             web_status
             ;;
         logs)

@@ -285,6 +285,13 @@ check "pi web plugin build wiring" "PLUGIN_BUILD_OK" \
         && grep -q 'npm install --no-fund --no-audit' '$ROOT/pi.sh' \
         && echo PLUGIN_BUILD_OK"
 
+# 16. Orphaned-image pruning: pi-web container recreations prune the
+#     previous image, and pi build hints when pi-web pins one
+check "pi web recreations prune orphaned images" "PI_WEB_PRUNE_OK" \
+    sh -c "grep -q 'web_prune_images' '$ROOT/pi.sh' \
+        && grep -q 'pin the previous image' '$ROOT/pi.sh' \
+        && echo PI_WEB_PRUNE_OK"
+
 echo
 echo "smoke: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1
