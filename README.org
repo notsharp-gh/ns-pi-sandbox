@@ -44,7 +44,16 @@ Setup also installs the system-wide version policy (~agent/AGENTS.md~) into the 
 ./pi_setup.sh --sync                # reconcile packages.txt with installed packages
 #+end_src
 
-Already-declared packages are detected and skipped, so re-runs are idempotent. If ~pi~ prints /setup missing or outdated/, re-run ~./pi_setup.sh~. Completion is marked with ~.setup-done~ (git-ignored); any change to ~pi_setup.sh~ (for example, a pull adding new bootstrap steps) re-triggers the warning until the script is re-run.
+The two scripts gate on each other's state. On a fresh clone, ~./pi.sh~
+refuses to run until ~./pi_setup.sh~ has completed (the marker is
+~.setup-done~, git-ignored, written only after a fully successful run —
+~PI_SKIP_SETUP_GUARD=1~ bypasses this for tests). Once complete, re-running
+~./pi_setup.sh~ prints /setup: already complete/ and exits; ~--force~
+repairs or redoes it (every step is idempotent and skips what is already
+done). A pull that changes ~pi_setup.sh~ makes the next setup run apply the
+new steps (/setup: updated since the last run/), and ~pi~ warns /setup is
+outdated/ until then. Package declarations are skipped when already
+installed, so re-runs never duplicate work.
 
 Put your API key in ~.env~ (git-ignored):
 
@@ -77,7 +86,7 @@ existing image is rebuilt, and no command modifies volume state.
 |------------------------------------------------------+-----------------|
 | fresh machine / first clone (once)                   | ~./pi_setup.sh~ |
 | daily sessions                                        | ~pi~            |
-| ~pi~ warns /setup missing or outdated/                | ~./pi_setup.sh~ |
+| ~pi~ warns /setup is outdated/                        | ~./pi_setup.sh~ |
 | image inputs changed (~Dockerfile.pi~, ~entrypoint.sh~, pins) | ~pi build~ |
 | periodic security refresh (Debian/Node patches)      | ~pi build~      |
 | new pi release / periodic pi refresh                 | ~pi bump~      |
@@ -209,6 +218,16 @@ set -g extended-keys-format csi-u   # tmux 3.5+; omit on 3.2-3.4
 This applies server-wide; restart the tmux server (~tmux kill-server~) after changing it. Verify: Shift+Enter inserts a newline and Enter submits. Otherwise, pasting multiline text can leak raw key sequences like =[27;5;106~]= into the input.
 
 * Troubleshooting
+
+*~/pi~ refuses to run: /this clone is not set up/* — the wrapper blocks
+until the one-time bootstrap has completed. Run ~./pi_setup.sh~ from the
+repository root; it installs the wrapper, builds the image, applies the
+policy, and installs the packages.
+
+*~/pi_setup.sh~ says /setup: already complete/* — the setup gate: a fully
+completed setup is not re-run silently. Use ~./pi_setup.sh --force~ to
+repair or redo; every step skips what is already in place. A pull that
+changes ~pi_setup.sh~ re-enables the run automatically (stale state).
 
 *~402: Insufficient credits~ from OpenRouter* — the key in ~.env~ has no credits. Top up at openrouter.ai/settings/credits, switch providers in ~.env~, or use a free model.
 

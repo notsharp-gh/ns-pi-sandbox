@@ -37,6 +37,9 @@ usage() {
     cat <<'USAGE'
 usage: ./pi_setup.sh [--packages a,b | --no-packages | --interactive]
 
+  --force         repair/redo: re-run even when setup is already complete
+                  (all steps are idempotent; they skip what is already done)
+
 Package installation (step 8) is driven by packages.txt:
   (none)          auto: install every uncommented packages.txt entry
   --packages a,b  install only the named sources (must exist in packages.txt)
@@ -49,6 +52,7 @@ USAGE
 # 0. Parse optional flags for the package step (step 7)
 PKG_MODE=auto     # auto | interactive | skip | sync
 PKG_SELECTED=
+SETUP_FORCE=0
 while [ $# -gt 0 ]; do
     case $1 in
         --print-completion)
@@ -60,7 +64,7 @@ _pi_setup() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    local flags="--packages --no-packages --interactive --sync --help"
+    local flags="--packages --no-packages --interactive --sync --force --help"
     case "$prev" in
         --packages)
             local IFS=$'\n'
@@ -115,6 +119,8 @@ COMPLETION
             fi
             PKG_SELECTED=$2
             shift ;;
+        --force)
+            SETUP_FORCE=1 ;;
         -h|--help)
             usage
             exit 0 ;;
@@ -200,6 +206,21 @@ if [ "$PKG_MODE" = sync ]; then
     trap 'rm -f "$PKG_T_ALL" "$PKG_T_OPT" "$PKG_T_SEL" "$PKG_T_PICK"' EXIT
     sync_packages_file
     exit 0
+fi
+
+# Setup gate: a completed setup is not re-run silently. pi_setup.sh writes
+# .setup-done only after a fully successful run; every step is idempotent,
+# so --force only bypasses this gate for repair/redo. --sync and
+# --print-completion exit above and never reach it.
+if [ -f "$SCRIPT_DIR/.setup-done" ] \
+    && [ ! "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ] \
+    && [ "$SETUP_FORCE" -ne 1 ]; then
+    echo "setup: already complete — nothing to do (run with --force to repair/redo)"
+    exit 0
+fi
+if [ -f "$SCRIPT_DIR/.setup-done" ] \
+    && [ "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ]; then
+    echo "setup: updated since the last run — applying new steps"
 fi
 
 # 1. Wrapper on PATH: ~/.local/bin/pi -> this pi.sh (ln -sf cannot accumulate)

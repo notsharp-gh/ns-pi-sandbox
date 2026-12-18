@@ -156,26 +156,42 @@ check "policy never clobbers volume edits" "# local edit" \
 check "fresh pi-asdf volume seeds offline" "$PI_VERSION" \
     podman run --rm --network none -v "$ASDF_VOL:/opt/asdf" "$IMAGE" --version
 
-# 8. Setup guard (.setup-done) — host-side logic mirror + drift checks
+# 8. Setup gates — host-side state-machine mirror:
+#      never  (no marker)         -> pi.sh blocked,             setup runs
+#      current (marker >= script) -> pi.sh silent,              setup gated (--force bypass)
+#      stale  (script > marker)   -> pi.sh warns,               setup applies update
 GUARD_DIR="$SCRATCH/guard"
-guard_warns() {
-    [ ! -f "$GUARD_DIR/.setup-done" ] || [ "$GUARD_DIR/pi_setup.sh" -nt "$GUARD_DIR/.setup-done" ]
-}
+guard_blocked() { [ ! -f "$GUARD_DIR/.setup-done" ]; }
+guard_stale()   { [ "$GUARD_DIR/pi_setup.sh" -nt "$GUARD_DIR/.setup-done" ]; }
 mkdir -p "$GUARD_DIR"
-if guard_warns; then ok "guard warns when setup not run"; else fail "guard warns when setup not run"; fi
 : > "$GUARD_DIR/pi_setup.sh"
+if guard_blocked; then ok "never state blocks pi.sh"; else fail "never state blocks pi.sh"; fi
 touch "$GUARD_DIR/.setup-done"
-if guard_warns; then fail "guard silent when setup is fresh"; else ok "guard silent when setup is fresh"; fi
+if ! guard_blocked; then ok "current state allows pi.sh"; else fail "current state allows pi.sh"; fi
+if ! guard_stale; then ok "current state is silent"; else fail "current state is silent"; fi
 touch "$GUARD_DIR/pi_setup.sh"
-if guard_warns; then ok "guard warns when pi_setup.sh changed"; else fail "guard warns when pi_setup.sh changed"; fi
+if ! guard_blocked && guard_stale; then ok "stale state warns and setup updates"; else fail "stale state warns and setup updates"; fi
 
-# Guard consistency: both scripts must reference the same marker file
+# Gate consistency: both scripts must reference the same marker, carry the
+# block/gate messages, the escape hatch, and the repair flag
 grep -q "\.setup-done" "$ROOT/pi.sh" \
     && ok "pi.sh references .setup-done" \
     || fail "pi.sh references .setup-done"
+grep -q "PI_SKIP_SETUP_GUARD" "$ROOT/pi.sh" \
+    && ok "pi.sh has the guard escape hatch" \
+    || fail "pi.sh has the guard escape hatch"
+grep -q "this clone is not set up" "$ROOT/pi.sh" \
+    && ok "pi.sh blocks before setup" \
+    || fail "pi.sh blocks before setup"
 grep -q "touch .*\.setup-done" "$ROOT/pi_setup.sh" \
     && ok "pi_setup.sh writes .setup-done" \
     || fail "pi_setup.sh writes .setup-done"
+grep -q "already complete" "$ROOT/pi_setup.sh" \
+    && ok "pi_setup.sh gates completed setups" \
+    || fail "pi_setup.sh gates completed setups"
+grep -q -- "--force" "$ROOT/pi_setup.sh" \
+    && ok "pi_setup.sh supports --force repair" \
+    || fail "pi_setup.sh supports --force repair"
 
 # 9. Version-literal consistency: the README must track the ARG pin
 #    (pi bump keeps them in sync; this catches manual drift)

@@ -54,6 +54,14 @@ resolve_dir() {
 SCRIPT_DIR=$(resolve_dir "$0")
 IMAGE=pi-sandbox
 
+# Setup gate: this wrapper requires a completed bootstrap. pi_setup.sh
+# writes .setup-done only after a fully successful run. Tests/CI can
+# bypass with PI_SKIP_SETUP_GUARD=1.
+if [ -z "${PI_SKIP_SETUP_GUARD:-}" ] && [ ! -f "$SCRIPT_DIR/.setup-done" ]; then
+    echo "pi: this clone is not set up — run ./pi_setup.sh from $SCRIPT_DIR first" >&2
+    exit 1
+fi
+
 build_image() {
     echo "Building $IMAGE image..."
     podman build -t "$IMAGE" -f "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR"
@@ -664,12 +672,10 @@ CONTAINER_NAME="pi-$(basename "$PWD")-$$"
 ENVFILE="$SCRIPT_DIR/.env"
 [ -f "$ENVFILE" ] || ENVFILE=
 
-# Setup guard: warn (never block) when bootstrap hasn't run or is older than
-# the setup script itself — a pull that changes pi_setup.sh re-triggers this.
-# Re-running ./pi_setup.sh (idempotent) touches .setup-done and silences it.
-if [ ! -f "$SCRIPT_DIR/.setup-done" ] || [ "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ]; then
-    echo "pi: setup missing or outdated — run ./pi_setup.sh from $SCRIPT_DIR" >&2
-    echo "pi: for the version policy & pi packages; starting anyway" >&2
+# Stale-setup notice: a pull that changed pi_setup.sh re-triggers this;
+# re-run ./pi_setup.sh to apply the new setup steps.
+if [ -z "${PI_SKIP_SETUP_GUARD:-}" ] && [ "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ]; then
+    echo "pi: setup is outdated (pi_setup.sh changed) — re-run ./pi_setup.sh" >&2
 fi
 
 # pi-web hybrid registration: make this project (the session cwd) visible
