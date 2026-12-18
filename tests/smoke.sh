@@ -245,6 +245,18 @@ check "pi web project registration wired" "WEB_PROJECTS_OK" \
         && grep -q 'container.d' '$ROOT/pi_setup.sh' \
         && echo WEB_PROJECTS_OK"
 
+# 15. pi web plugin build wiring: verb case, container build + install
+#     forms with the entrypoint `--` passthrough, package guard, completion
+check "pi web plugin build wiring" "PLUGIN_BUILD_OK" \
+    sh -c "grep -q '^        plugin)' '$ROOT/pi.sh' \
+        && grep -q 'usage: pi web plugin build \\[dir\\]' '$ROOT/pi.sh' \
+        && grep -qF 'rm -rf "\$1" && cp -a "\$2" "\$1"' '$ROOT/pi.sh' \
+        && grep -q '/root/.pi-web/plugins/' '$ROOT/pi.sh' \
+        && grep -q 'not a pi-web plugin package' '$ROOT/pi.sh' \
+        && grep -q 'add remove status start restart stop logs doctor plugin' '$ROOT/pi.sh' \
+        && grep -q 'npm install --no-fund --no-audit' '$ROOT/pi.sh' \
+        && echo PLUGIN_BUILD_OK"
+
 echo
 echo "smoke: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1

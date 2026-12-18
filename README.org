@@ -83,6 +83,7 @@ existing image is rebuilt, and no command modifies volume state.
 | new pi release / periodic pi refresh                 | ~pi bump~      |
 | pi-web health / web UI acting up                     | ~pi web~        |
 | expose a project to the pi-web browser UI            | ~pi web add~    |
+| build a pi-web plugin package (in its directory)     | ~pi web plugin build~ |
 | verify without rebuilding                             | ~tests/smoke.sh~ |
 
 ~pi~ builds an image only when it is missing; ~pi_setup.sh~ behaves the same
@@ -302,6 +303,15 @@ session list inside its container. A 502 means ~pi-web-sessiond~ is
 unreachable while both units report active, a failure plain status checks
 miss. Raw unit commands: ~systemctl --user status pi-web-sessiond pi-web~;
 logs: ~journalctl --user -u pi-web-sessiond -u pi-web~.
+
+To develop a pi-web plugin, run ~pi web plugin build~ inside the plugin's
+directory (or pass one: ~pi web plugin build <dir>~). It validates the
+package (~package.json~ must declare ~piWeb.plugins~ and a ~build~ script),
+builds it in the pi-sandbox container (~npm install~ + ~npm run build~),
+installs it to ~/root/.pi-web/plugins/<name>~ on the ~pi-web-data~ volume,
+restarts ~pi-web-sessiond~ (interrupting active sessions), and asks for a
+tab reload. UI-only rebuilds need only the tab reload; a backend change
+needs the daemon restart, which this command always performs.
 
 Open http://127.0.0.1:8504 (loopback-only publish). systemd starts both
 units on login and restarts each on failure; for start-at-boot without an

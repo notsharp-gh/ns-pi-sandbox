@@ -18,7 +18,9 @@ _pi() {
         --tools|--exclude-tools)
             COMPREPLY=($(compgen -W "read bash edit write grep find ls codemode tool_search" -- "$cur")); return ;;
         web)
-            COMPREPLY=($(compgen -W "add remove status start restart stop logs doctor" -- "$cur")); return ;;
+            COMPREPLY=($(compgen -W "add remove status start restart stop logs doctor plugin" -- "$cur")); return ;;
+        plugin)
+            COMPREPLY=($(compgen -W "build" -- "$cur")); return ;;
         --export|--session|--session-dir)
             local IFS=$'\n'
             COMPREPLY=($(compgen -f -- "$cur")); return ;;
@@ -472,6 +474,75 @@ web_pi() {
             fi
             web_status
             ;;
+        plugin)
+            paction=${1:-}
+            if [ $# -gt 0 ]; then shift; fi
+            case "$paction" in
+                build)
+                    if [ $# -gt 1 ]; then
+                        echo "usage: pi web plugin build [dir]" >&2
+                        exit 2
+                    fi
+                    if [ $# -eq 1 ]; then
+                        pdir=$1
+                    else
+                        pdir=.
+                    fi
+                    if ! target=$(web_resolve_project "$pdir"); then
+                        echo "pi: warning: not a directory: $pdir" >&2
+                        exit 2
+                    fi
+                    base=$(basename "$target")
+                    case "$base" in
+                        *[[:space:]]*)
+                            echo "pi: warning: plugin directory name contains whitespace: $base" >&2
+                            exit 2
+                            ;;
+                    esac
+                    if ! podman image inspect "$IMAGE" >/dev/null 2>&1; then
+                        echo "pi: image $IMAGE not found — run 'pi build' first" >&2
+                        exit 1
+                    fi
+                    if ! plog=$(podman run --rm -v "$target:/src:ro" pi-sandbox -- node -e '
+                        const p = JSON.parse(require("fs").readFileSync("/src/package.json", "utf8"));
+                        const ok = p && typeof p === "object"
+                            && Array.isArray(p.piWeb && p.piWeb.plugins) && p.piWeb.plugins.length > 0
+                            && typeof p.scripts === "object" && p.scripts !== null
+                            && typeof p.scripts.build === "string";
+                        if (!ok) { console.error("package.json needs piWeb.plugins[] and scripts.build"); process.exit(1); }
+                    ' 2>&1); then
+                        printf '%s\n' "$plog" | sed 's/^/pi: /' >&2
+                        echo "pi: not a pi-web plugin package: $target" >&2
+                        exit 2
+                    fi
+                    echo "pi: building plugin in $target ..."
+                    if ! podman run --rm -v "$target:$target" -w "$target" pi-sandbox -- \
+                        sh -c 'npm install --no-fund --no-audit && npm run build'; then
+                        echo "pi: warning: plugin build failed" >&2
+                        exit 1
+                    fi
+                    echo "pi: installing to /root/.pi-web/plugins/$base ..."
+                    if ! podman run --rm -v pi-web-data:/root/.pi-web -v "$target:/src:ro" pi-sandbox -- \
+                        sh -c 'rm -rf "$1" && cp -a "$2" "$1"' sh "/root/.pi-web/plugins/$base" /src; then
+                        echo "pi: warning: plugin install failed" >&2
+                        exit 1
+                    fi
+                    echo "pi: restarting pi-web-sessiond — this interrupts active sessions"
+                    systemctl --user restart pi-web-sessiond.service
+                    web_wait_health || true
+                    echo "pi: plugin installed at /root/.pi-web/plugins/$base (pi-web-data volume)"
+                    echo "pi: reload the browser tab to pick up the new UI"
+                    ;;
+                "")
+                    echo "usage: pi web plugin build [dir]" >&2
+                    exit 2
+                    ;;
+                *)
+                    echo "pi: unknown plugin action: $paction (usage: pi web plugin build [dir])" >&2
+                    exit 2
+                    ;;
+            esac
+            ;;
         start)
             if ! podman image inspect "$IMAGE" >/dev/null 2>&1; then
                 build_image
@@ -511,7 +582,7 @@ web_pi() {
                 "$IMAGE" -- /root/.pi/agent/npm/node_modules/.bin/pi-web doctor
             ;;
         *)
-            echo "usage: pi web [status|add|remove|start|restart|stop|logs|doctor]" >&2
+            echo "usage: pi web [status|add|remove|plugin|start|restart|stop|logs|doctor]" >&2
             exit 2
             ;;
     esac
@@ -547,7 +618,7 @@ usage: pi [build|bump|sync|web|help] [pi-args...]
   pi bump --check   report current vs latest release (no changes)
   pi sync           reconcile packages.txt with installed packages (volume)
   pi web            pi-web status + health (units, sessiond, projects, URL)
-  pi web <verb>     add [path] | remove <path> | start | restart | stop | logs | doctor
+  pi web <verb>     add [path] | remove <path> | plugin build | start | restart | stop | logs | doctor
   pi help           this help (wrapper only — not passed to pi)
   pi <pi-args>      anything else is passed to the real pi inside the container
 
@@ -572,6 +643,7 @@ examples:
   pi bump --check       peek at the latest pi release
   pi web                check pi-web health (units, session daemon, URL)
   pi web add            mount + register this project (or given paths) in pi-web
+  pi web plugin build   build + install a pi-web plugin from its directory
   pi --version          pi version inside the image
 HELP
         exit 0
