@@ -541,21 +541,16 @@ fi
 #    warnings — pi-web is optional tooling and must not block setup.
 pi_web_service() {
     svc=$1
-    if systemctl --user is-enabled --quiet "$svc" 2>/dev/null; then
-        if systemctl --user is-active --quiet "$svc" 2>/dev/null; then
-            echo "pi-web:   $svc already running"
-        elif web_out=$(systemctl --user start "$svc" 2>&1); then
-            echo "pi-web:   $svc started"
-        else
-            echo "pi-web:   warning: $svc failed to start:" >&2
-            printf '%s\n' "$web_out" | sed 's/^/pi-web:   /' >&2
-            echo "pi-web:   runtime logs: journalctl --user -u $svc" >&2
-            echo "pi-web:   unit missing? /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun" >&2
-        fi
-    elif web_out=$(systemctl --user enable --now "$svc" 2>&1); then
-        echo "pi-web:   $svc enabled and started"
+    # Quadlet-generated units must never be `systemctl enable`d — systemd
+    # refuses ("transient or generated"). Persistence is inherent: the
+    # quadlet file carries [Install], applied by the generator at
+    # daemon-reload. Starting is the only action needed.
+    if systemctl --user is-active --quiet "$svc" 2>/dev/null; then
+        echo "pi-web:   $svc already running"
+    elif web_out=$(systemctl --user start "$svc" 2>&1); then
+        echo "pi-web:   $svc started"
     else
-        echo "pi-web:   warning: could not enable $svc:" >&2
+        echo "pi-web:   warning: $svc failed to start:" >&2
         printf '%s\n' "$web_out" | sed 's/^/pi-web:   /' >&2
         echo "pi-web:   runtime logs: journalctl --user -u $svc" >&2
         echo "pi-web:   unit missing? /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun" >&2

@@ -576,7 +576,9 @@ web_pi() {
             if systemctl --user is-active --quiet pi-web.service 2>/dev/null; then
                 echo "pi: pi-web already running — apply pending with: pi web restart"
             else
-                systemctl --user enable --now $WEB_UNITS
+                # Quadlet units are generator-managed: start only, never
+                # enable (the quadlet's [Install] section covers persistence).
+                systemctl --user start $WEB_UNITS
                 web_wait_health || true
                 touch "$WEB_APPLIED_MARKER"
                 web_prune_images
