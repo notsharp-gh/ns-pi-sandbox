@@ -166,9 +166,12 @@ guard_stale()   { [ "$GUARD_DIR/pi_setup.sh" -nt "$GUARD_DIR/.setup-done" ]; }
 mkdir -p "$GUARD_DIR"
 : > "$GUARD_DIR/pi_setup.sh"
 if guard_blocked; then ok "never state blocks pi.sh"; else fail "never state blocks pi.sh"; fi
+# Deterministic mtimes: back-to-back touches can land in the same clock
+# tick, making -nt false. Pin each side explicitly instead.
+touch -d '1 hour ago' "$GUARD_DIR/pi_setup.sh"
 touch "$GUARD_DIR/.setup-done"
-if ! guard_blocked; then ok "current state allows pi.sh"; else fail "current state allows pi.sh"; fi
-if ! guard_stale; then ok "current state is silent"; else fail "current state is silent"; fi
+if ! guard_blocked && ! guard_stale; then ok "current state allows pi.sh"; else fail "current state allows pi.sh"; fi
+touch -d '1 hour ago' "$GUARD_DIR/.setup-done"
 touch "$GUARD_DIR/pi_setup.sh"
 if ! guard_blocked && guard_stale; then ok "stale state warns and setup updates"; else fail "stale state warns and setup updates"; fi
 
@@ -278,7 +281,7 @@ check "pi web project registration wired" "WEB_PROJECTS_OK" \
 check "pi web plugin build wiring" "PLUGIN_BUILD_OK" \
     sh -c "grep -q '^        plugin)' '$ROOT/pi.sh' \
         && grep -q 'usage: pi web plugin build \\[dir\\]' '$ROOT/pi.sh' \
-        && grep -qF 'rm -rf "\$1" && cp -a "\$2" "\$1"' '$ROOT/pi.sh' \
+        && grep -qF 'mkdir -p \"\$(dirname \"\$1\")\" && rm -rf \"\$1\" && cp -a \"\$2\" \"\$1\"' '$ROOT/pi.sh' \
         && grep -q '/root/.pi-web/plugins/' '$ROOT/pi.sh' \
         && grep -q 'not a pi-web plugin package' '$ROOT/pi.sh' \
         && grep -q 'add remove status start restart stop logs doctor plugin' '$ROOT/pi.sh' \

@@ -64,7 +64,11 @@ fi
 
 build_image() {
     echo "Building $IMAGE image..."
-    podman build -t "$IMAGE" -f "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR"
+    podman build -t "$IMAGE" -f "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR" \
+        && cat "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR/entrypoint.sh" 2>/dev/null \
+            | sha256sum | cut -d' ' -f1 > "$SCRIPT_DIR/.image-built" 2>/dev/null || true
+    # Freshness is now recorded: the marker tracks inputs↔image, independent
+    # of whether the smoke suite passes.
     # Drop dangling leftovers (previous untagged builds); tagged images are untouched.
     podman image prune -f >/dev/null
     # A rebuild orphans the previous image, and running pi-web containers
@@ -81,10 +85,6 @@ build_image() {
             return 1
         fi
     fi
-    # Record the freshness marker: hash of the image inputs. The session
-    # path compares it against the current files and warns on drift.
-    cat "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR/entrypoint.sh" 2>/dev/null \
-        | sha256sum | cut -d' ' -f1 > "$SCRIPT_DIR/.image-built" 2>/dev/null || true
 }
 
 # pi bump — update pi to the latest npm release, then rebuild + smoke-test.
@@ -549,7 +549,7 @@ web_pi() {
                     fi
                     echo "pi: installing to /root/.pi-web/plugins/$base ..."
                     if ! podman run --rm -v pi-web-data:/root/.pi-web -v "$target:/src:ro" pi-sandbox -- \
-                        sh -c 'rm -rf "$1" && cp -a "$2" "$1"' sh "/root/.pi-web/plugins/$base" /src; then
+                        sh -c 'mkdir -p "$(dirname "$1")" && rm -rf "$1" && cp -a "$2" "$1"' sh "/root/.pi-web/plugins/$base" /src; then
                         echo "pi: warning: plugin install failed" >&2
                         exit 1
                     fi
